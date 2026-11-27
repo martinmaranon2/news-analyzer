@@ -141,12 +141,38 @@ async function analyzeCard(card, article) {
 
 // ---- Analyze all + verdict ----
 
+// One request for all unanalysed cards: POST /api/bulkanalyses with the list of articles.
 analyzeAllButton.addEventListener("click", async () => {
   analyzeAllButton.disabled = true;
   searchButton.disabled = true; // a new search now would replace the cards that are still being analysed
   const pending = shownResults.filter(({ card }) => !card.dataset.sentiment && !card.querySelector(".analyze").disabled);
-  updateVerdict(); // the disabled button now counts down: "Analyzing… 8 left"
-  await Promise.all(pending.map(({ article, card }) => analyzeCard(card, article))); // all at once, in parallel
+  for (const { card } of pending) {
+    card.querySelector(".analyze").disabled = true; // no single Analyze click while the bulk call runs
+    card.querySelector(".card-error").hidden = true;
+    card.ariaBusy = "true";
+  }
+  updateVerdict();
+  try {
+    const results = await callApi(`/api/bulkanalyses?topic=${encodeURIComponent(shownTopic)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(pending.map(({ article }) => article)),
+    });
+    for (const item of results) {
+      const analysis = Array.isArray(item) ? item[0] : item; // the backend returns [analysis, id] pairs
+      const match = pending.find(({ article }) => article.url === analysis?.url);
+      if (match) showAnalysis(match.card, analysis);
+    }
+  } catch {
+    for (const { card } of pending) {
+      card.querySelector(".card-error").textContent = "Couldn't analyze this article. Please try again.";
+      card.querySelector(".card-error").hidden = card.dataset.sentiment !== undefined;
+    }
+  }
+  for (const { card } of pending) {
+    card.querySelector(".analyze").disabled = false;
+    card.ariaBusy = "false";
+  }
   analyzeAllButton.disabled = false;
   searchButton.disabled = false;
   updateVerdict();

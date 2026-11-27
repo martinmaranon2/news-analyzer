@@ -85,6 +85,22 @@ def create_analysis(
     response.headers["Location"] = f"/api/analyses/{saved.id}"
     return saved
 
+@app.post("/api/bulkanalyses")
+def create_bulk_analysis(article_list: list[news.Article],response: Response ,topic : str = Query(max_length=200)) -> list[(db.StoredAnalysis, int)]:
+    """Bulk analyze articles"""
+    location = list((db.StoredAnalysis, int))
+    for article in article_list:
+        existing = db.get_analysis_by_url(article.url)
+        if existing is not None:
+            location.append((existing, existing.id))
+        try:
+            new_analysis = _analyze_article(article, _normalise_topic(topic))
+        except analyzer.AnalysisError as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+        db.save_analysis(new_analysis)
+        saved = db.get_analysis_by_url(article.url)
+        location.append((saved, saved.id))
+    return location
 
 @app.get("/api/analyses")
 def list_saved_analyses(sentiment: db.Sentiment | None = None, topic: str | None = None) -> list[db.StoredAnalysis]:
